@@ -461,7 +461,7 @@ function paintGround(c, r0, r1) {
   }
   // the sea, past the last row of sand
   const seaB = view.oy - n * u, seaT = seaB - SEA * u;
-  if (seaB > -u) { fillPat(c, PAT.sand, 6 * u / 600, 0, seaB - u, pw, u, '#f0c56a');
+  if (seaB > -u) { fillPat(c, PAT.sand, 6 * u / 600, 0, seaB - u * 1.5, pw, u * 1.5, '#f0c56a');   // sand right up under the sea picture, which is see-through below the foam
     if (seaT > -u) fillPat(c, PAT.deep, SEA * u / 296, 0, 0, pw, Math.max(0, seaT) + u * 1.2, '#1c8fd8');
     if (!PAT.sea) { c.fillStyle = '#1c8fd8'; c.fillRect(0, seaT, pw, SEA * u - u * 0.4); } }
 }
@@ -479,9 +479,6 @@ function drawGround(c) {
   if (BK.key !== key || BK.rows !== G.rows) { bakeGround(); BK.key = [pw, view.ph, u, view.dpr, !!PAT.road, !!PAT.sea, PAT.calc ? 1 : 0].join('|'); }
   let sy = BK.oy - view.oy, dy = 0, hh = view.ph; if (sy < 0) { dy = -sy; hh -= dy; sy = 0; } hh = Math.min(hh, BK.h - sy);
   if (hh > 0) c.drawImage(BK.cv, 0, sy * BK.s, BK.cv.width, hh * BK.s, 0, dy, pw, hh);
-  const seaB = view.oy - n * u, seaT = seaB - SEA * u;
-  if (BK.sea && seaB > -u) { const d = view.dpr, bob = REDUCED ? 0 : Math.sin(G.t * 1.3) * u * 0.07, w = BK.sea.width / d, h = BK.sea.height / d, y = snap(seaT - h * 0.06 + u * 0.3 + bob);
-    for (let x = snap(view.X0) - Math.ceil(view.X0 / w) * w; x < pw; x += w) c.drawImage(BK.sea, x, y, w, h); }
 }
 
 /* ---------- drawing: beach hazards ---------- */
@@ -494,11 +491,12 @@ function trafficLight(c, yb) { const u = view.u, x = view.X0 + u * 0.16, base = 
   c.fillStyle = '#1b1b1b'; rrect(c, x - w / 2, base - h, w, h * 0.5, u * 0.05); c.fill();
   ['#e2412f', '#ffc21a', '#3fd16a'].forEach((col, i) => { const on = (2 - i) === st, cy = base - h + h * 0.09 + i * h * 0.155; c.fillStyle = on ? col : 'rgba(255,255,255,.12)'; c.beginPath(); c.arc(x, cy, w * 0.3, 0, 7); c.fill();
     if (on) { c.fillStyle = col; c.globalAlpha = 0.25; c.beginPath(); c.arc(x, cy, w * 0.62, 0, 7); c.fill(); c.globalAlpha = 1; } }); }
-function drawWave(c, L) { const u = view.u, n = G.rows.length, top = view.oy - n * u - u * 1.6, edge = view.oy - (n - L) * u, pw = view.pw;   // starts under the foam of the sea and fades in, so there is no seam
-  const g = c.createLinearGradient(0, top, 0, edge), k = clamp(u * 1.3 / Math.max(1, edge - top), 0, 0.9); g.addColorStop(0, 'rgba(40,160,222,0)'); g.addColorStop(k, 'rgba(40,160,222,.8)'); g.addColorStop(1, 'rgba(120,210,240,.58)'); c.fillStyle = g;
-  c.beginPath(); c.moveTo(0, top); c.lineTo(pw, top); for (let x = pw; x >= -10; x -= 10) c.lineTo(x, edge + Math.sin(x / u * 2.1 + G.t * 3) * u * 0.08); c.closePath(); c.fill();
-  c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = Math.max(3, u * 0.12); c.lineJoin = 'round'; c.beginPath(); for (let x = -10; x <= pw + 10; x += 10) c.lineTo(x, edge + Math.sin(x / u * 2.1 + G.t * 3) * u * 0.08); c.stroke();
-  c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = Math.max(1.5, u * 0.05); c.beginPath(); for (let x = -10; x <= pw + 10; x += 10) c.lineTo(x, edge - u * 0.22 + Math.sin(x / u * 1.7 - G.t * 2) * u * 0.06); c.stroke(); }
+// The sea picture ends at the foam (the sand under it is cut away), so the game's own sand runs to the water. Its upper part (open water) stretches and the foam
+// slides down: the water laps the sand all the time, and on the beach with the swell (L rows) the same edge rolls over the sand.
+function drawSea(c, L) { const u = view.u, pw = view.pw, n = G.rows.length, seaB = view.oy - n * u, seaT = seaB - SEA * u; if (!BK.sea || seaB <= -u) return;
+  const d = view.dpr, sw = BK.sea.width, sh = BK.sea.height, cut = Math.round(sh * 0.55), w = sw / d, h = sh / d, top = cut / d, lap = REDUCED ? 0.09 * u : (0.5 + 0.5 * Math.sin(G.t * 1.3)) * u * 0.18;
+  const off = lap + (L > 0 ? (L + Math.min(L, 1) * 0.4) * u : 0), y = snap(seaT - h * 0.06 + u * 0.21);
+  for (let x = snap(view.X0) - Math.ceil(view.X0 / w) * w; x < pw; x += w) { c.drawImage(BK.sea, 0, 0, sw, cut, x, y, w, top + off); c.drawImage(BK.sea, 0, cut, sw, sh - cut, x, y + top + off, w, h - top); } }
 
 function drawAlt(c, R, yb) { const u = view.u, b = altBall(R, G.t), s = ALT_H * u / ALT.H, base = yb - u * 0.2, fi = REDUCED ? 0 : b.i;
   for (const [side, col] of [['L', R.alt.a], ['R', R.alt.a + 4]]) { const k = 'a_alt' + side + '_' + fi, r = ATLAS[k], f = ALT[side][fi], x = sx(col);
@@ -575,8 +573,8 @@ function drawWorld(c) {
   const gy = view.oy - (n - 1) * u, all = !items.some(i => !i.have), pulse = 0.5 + 0.5 * Math.sin(G.t * 5);
   if (!G.win) { c.save(); c.strokeStyle = all ? 'rgba(255,224,122,' + (0.6 + pulse * 0.4) + ')' : 'rgba(255,255,255,.55)'; c.lineWidth = Math.max(2, u * (all ? 0.07 : 0.045)); c.setLineDash([u * 0.3, u * 0.22]); rrect(c, view.X0 + u * 0.12, gy - u * 0.9, G.cols * u - u * 0.24, u * 0.8, u * 0.2); c.stroke(); c.setLineDash([]);
     c.font = '900 ' + Math.max(11, u * 0.26) + 'px ' + FU; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = all ? '#7a4a05' : 'rgba(110,70,20,.75)'; c.fillText(all ? 'CHEGUE AQUI!' : 'SEU PONTO NA AREIA', view.X0 + G.cols * u / 2, gy - u * 0.5); c.restore(); }
+  drawSea(c, G.wave ? G.wave.L : 0);
   if (!atlasOk) return;
-  if (G.wave && G.wave.L > 0) drawWave(c, G.wave.L);
   const drawRow = sylva.hop ? Math.min(sylva.hop.r0, sylva.hop.r1) : sylva.row;
   for (let r = Math.min(r1, n - 1); r >= Math.max(r0, 0); r--) { const R = G.rows[r], yb = view.oy - r * u;
     for (const it of items) if (!it.have && it.row === r) drawItem(c, it, yb);

@@ -456,8 +456,6 @@ function drawMover(c, R, m, yb) {
   c.save(); c.translate(snap(x), sway ? base + u * 0.03 - Math.abs(sway) * u * 0.04 : snap(base + u * 0.03)); if (R.dir < 0) c.scale(-1, 1); if (sway) c.rotate(sway * 0.02); spr(c, m.k, -ax, -h, w, h);
   if (wh && !REDUCED) for (let i = 0; i < wh.length; i++) { const wr = wh[i][2] * s, t = wheel(m.k, i, Math.max(2, Math.round(wr * view.dpr))); c.save(); c.translate(wh[i][0] * s - w / 2, wh[i][1] * s - h); c.rotate(turn / wr); c.drawImage(t, -wr, -wr, wr * 2, wr * 2); c.restore(); }
   c.restore();
-  if (R.gait && R.f < 0.2 && G.mode !== 'title') { const t = 'Olha a esfiha!', bx = clamp(x - R.dir * u * 0.5, 70, view.pw - 70), by = base - h - 6; c.font = '900 ' + Math.max(11, u * 0.2) + 'px ' + FU; c.textAlign = 'center'; c.textBaseline = 'middle'; const bw = c.measureText(t).width + 18;
-    c.fillStyle = '#fff'; rrect(c, bx - bw / 2, by - 13, bw, 26, 10); c.fill(); c.beginPath(); c.moveTo(bx - 6, by + 12); c.lineTo(bx, by + 21); c.lineTo(bx + 6, by + 12); c.fill(); c.fillStyle = '#15100b'; c.fillText(t, bx, by + 1); }
 }
 function drawItem(c, it, yb) {   // resting on the ground, with a ring that pulses
   const u = view.u, x = sx(it.col), pulse = 0.5 + 0.5 * Math.sin(G.t * 4 + it.ph), box = u * (it.id === 'can' || it.id === 'cup' ? 0.62 : 0.76), r = ATLAS[it.k], s = box / Math.max(r[2], r[3]), base = yb - u * 0.2;

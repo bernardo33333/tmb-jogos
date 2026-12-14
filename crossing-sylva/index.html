@@ -119,15 +119,16 @@ const F = '"Lilita One", "Arial Black", sans-serif', FU = '"Nunito", system-ui, 
 // Each beach is a level, as data. bands, from the buildings to the sea: R = road lane, M = grass median (safe), B = bike lane, C = promenade, S = sand.
 // v multiplies the speed of every lane; gap multiplies the space between vehicles in a lane (bigger = calmer); cans = Three Monkeys cans on the list;
 // camel = which row of sand (0 = the first) the esfiha seller's camel walks on: it walks, stops to sell and walks again; tip = the line under the name of the beach when it opens.
+// hot = share of the sand cells that burn (Barra); light = the road has a traffic light (Recreio); wave = the sea comes up over the last rows of sand (Prainha).
 // ice = seconds the ice lasts for each hop of the way that is left when it is picked (set with the test robot, see the game sheet); bus = buses on the road; vendor = sellers walk on the sand.
 const BEACHES = [
   { n: 'Leme', full: 'Praia do Leme', bands: 'RRMBCCS', v: 0.62, gap: 1.9, cans: 2, cup: false, ice: 0.85, bus: false, vendor: false },
   { n: 'Copacabana', full: 'Praia de Copacabana', bands: 'RRMBCCCSS', v: 0.74, gap: 1.6, cans: 2, cup: false, ice: 0.75, bus: false, vendor: true },
   { n: 'Ipanema', full: 'Praia de Ipanema', bands: 'RRRMBCCCSSS', v: 0.86, gap: 1.35, cans: 3, cup: true, ice: 0.68, bus: true, vendor: true, camel: 0, tip: 'Cuidado: o camelo da esfiha para sem avisar' },
   { n: 'Leblon', full: 'Praia do Leblon', bands: 'RRMRRMBBCCCSSS', v: 0.96, gap: 1.2, cans: 3, cup: true, ice: 0.68, bus: true, vendor: true },
-  { n: 'Barra', full: 'Praia da Barra', bands: 'RRRMRRMBBCCCSSS', v: 1.04, gap: 1.08, cans: 4, cup: true, ice: 0.66, bus: true, vendor: true },
-  { n: 'Recreio', full: 'Praia do Recreio', bands: 'RRRMRRRMBBCCCSSS', v: 1.1, gap: 1.0, cans: 4, cup: true, ice: 0.66, bus: true, vendor: true },
-  { n: 'Prainha', full: 'Prainha', bands: 'RRRMRRRMBBCCCSSS', v: 1.16, gap: 0.95, cans: 5, cup: true, ice: 0.7, bus: true, vendor: true },
+  { n: 'Barra', full: 'Praia da Barra', bands: 'RRRMRRMBBCCCSSS', v: 1.04, gap: 1.08, cans: 4, cup: true, ice: 0.66, bus: true, vendor: true, hot: 0.42, tip: 'Areia quente: não fique parado na areia vermelha' },
+  { n: 'Recreio', full: 'Praia do Recreio', bands: 'RRRMRRRMBBCCCSSS', v: 1.1, gap: 1.0, cans: 4, cup: true, ice: 0.66, bus: true, vendor: true, light: true, tip: 'No sinal vermelho os carros param: aproveite' },
+  { n: 'Prainha', full: 'Prainha', bands: 'RRRMRRRMBBCCCSSS', v: 1.16, gap: 0.95, cans: 5, cup: true, ice: 0.7, bus: true, vendor: true, wave: true, tip: 'Cuidado com a onda: ela empurra você de volta' },
 ];
 const ITEMS = { chair: { k: 'i_chair', n: 'cadeira', pts: 100 }, umb: { k: 'i_umb', n: 'guarda-sol', pts: 100 }, cooler: { k: 'i_cooler', n: 'cooler', pts: 100 }, ice: { k: 'i_ice', n: 'gelo', pts: 150 }, can: { k: 'tm_galaxy', n: 'lata', pl: 'latas', pts: 150 }, cup: { k: 'i_cup', n: 'copo térmico', pts: 100 } };
 const ORDER = ['chair', 'umb', 'cooler', 'ice', 'can', 'cup'];
@@ -233,6 +234,9 @@ const sfx = {
   hit() { tone('sawtooth', 230, 80, 0.32, 0.22); noise(0.2, 0.22, 'lowpass', 900, 200); },
   miss() { tone('triangle', 330, 262, 0.14, 0.14); tone('triangle', 262, 220, 0.18, 0.14, 0.13); },
   win() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.08)); },
+  burn() { tone('sawtooth', 520, 180, 0.25, 0.16); noise(0.35, 0.14, 'highpass', 3000, 1500); },
+  splash() { noise(0.7, 0.26, 'lowpass', 2400, 400); tone('sine', 300, 120, 0.4, 0.1); },
+  surf() { noise(1.2, 0.08, 'lowpass', 500, 1400); },
   over() { tone('triangle', 392, 370, 0.3, 0.2); tone('triangle', 262, 196, 0.5, 0.2, 0.28); },
 };
 // One track from the first beach to the last: it keeps playing on the cards between beaches and only stops on pause, on the title screen or with the page hidden.
@@ -281,6 +285,9 @@ function buildLevel(i) {
   G.li = i; G.beach = b; G.cols = wantCols(); layout();
   const rows = [{ type: 'P' }]; for (const ch of b.bands) rows.push({ type: ch }); rows.push({ type: 'G' }); G.rows = rows;
   let sand = 0, cRow = 0;
+  // Traffic light: every road lane moves and stops together; the last second of green is yellow. Wave: calm, rise, hold, fall, in seconds; it covers up to max rows from the spot on the sand.
+  G.light = b.light ? { go: 6.2, warn: 1.2, stop: 3.4, ramp: 0.7, ph: rng() * 2 } : null;
+  G.wave = b.wave ? { calm: 6.5, rise: 1.6, hold: 1.0, fall: 1.6, max: 2.2, ph: 0, L: 0, hit: false } : null; G.burn = 0;
   for (let r = 0; r < rows.length; r++) { const R = rows[r], t = R.type; R.movers = []; R.blocks = []; R.dir = 1; R.speed = 0; R.mid = false;
     if (t === 'R') { let a = r; while (rows[a - 1].type === 'R') a--; let z = r; while (rows[z + 1].type === 'R') z++; const n = z - a + 1, half = Math.ceil(n / 2);
       R.dir = r - a < half ? 1 : -1; R.mid = n > 1 && r - a === half - 1; R.speed = rr(1.6, 2.4) * sp;
@@ -291,6 +298,9 @@ function buildLevel(i) {
       const lo = (G.cols - SPAN) / 2, n = Math.max(1, Math.floor(SPAN / (G.cols + 4))), x0 = rr(0, SPAN); for (let k = 0; k < n; k++) R.movers.push({ k: 'a_camel', x: wrap(lo + x0 + k * SPAN / n + rr(-1, 1)), len: MOV.a_camel.len, ph: rng() * 6 }); }
     else if (t === 'S') { if (b.vendor && sand++ % 2 === 0) { R.dir = rng() < 0.5 ? 1 : -1; R.speed = rr(0.55, 0.72) * (0.75 + 0.25 * sp); fillPeople(R, 'S', 1); } else lowBlocks(R, 2); }
     else if (t === 'M') lowBlocks(R, G.cols > 8 ? 3 : 2);
+    if (t === 'R' && b.light) R.gait = G.light;
+    if (t === 'S' && b.hot) { R.hot = new Set(); const free = []; for (let c = 0; c < G.cols; c++) if (!hasBlock(R, c)) free.push(c);   // never the whole row: there is always cool sand to wait on
+      for (let k = free.length - 1; k > 0; k--) { const j = (rng() * (k + 1)) | 0, q = free[k]; free[k] = free[j]; free[j] = q; } free.slice(0, Math.min(free.length - 2, Math.round(free.length * b.hot))).forEach(c => R.hot.add(c)); }
     R.safe = !R.movers.length; R.palm = t === 'M' || (t === 'S' && rows[r - 1].type === 'C'); }
   castStep();
   // the list of beach things, one per row where it fits
@@ -329,7 +339,8 @@ function missing() { const out = []; for (const id of ORDER) { const n = items.f
   return out.length > 1 ? out.slice(0, -1).join(', ') + ' e ' + out[out.length - 1] : out[0] || ''; }
 function land() {
   const R = G.rows[sylva.row]; sylva.squash = 1; burst(sx(sylva.col), sy(sylva.row) + view.u * 0.3, 5, { speed: 70, life: [0.2, 0.4], size: [3, 6], colors: ['rgba(255,255,255,.55)', 'rgba(225,215,195,.55)'], g: -30, a0: Math.PI, spread: Math.PI });
-  if (R.safe) sylva.check = { row: sylva.row, col: sylva.col };
+  if (R.safe && !(R.hot && R.hot.has(sylva.col)) && !(G.wave && sylva.row >= G.rows.length - 3)) sylva.check = { row: sylva.row, col: sylva.col };
+  if (G.wave && covered(sylva.row, G.wave.L)) return;
   for (const it of items) if (!it.have && it.row === sylva.row && it.col === sylva.col) take(it);
   if (R.type === 'G') { const m = missing(); if (!m) win(); else { G.bubble = 'Faltou: ' + m; G.bubbleT = 2.6; sfx.miss(); } }
 }
@@ -363,15 +374,31 @@ function botStep(dt) {
   const dist = new Array(n * C).fill(1e9), q = [tgt.row * C + tgt.col]; dist[q[0]] = 0;
   for (let i = 0; i < q.length; i++) { const r = (q[i] / C) | 0, c = q[i] % C; for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const R = r + dr, K = c + dc; if (blocked(R, K) || dist[R * C + K] < 1e9) continue; dist[R * C + K] = dist[q[i]] + 1; q.push(R * C + K); } }
   const cur = dist[sylva.row * C + sylva.col], opts = [];
-  for (const [d, dr, dc] of [['F', 1, 0], ['B', -1, 0], ['L', 0, -1], ['R', 0, 1]]) { const r = sylva.row + dr, c = sylva.col + dc; if (blocked(r, c) || danger(r, c + 0.5, 0.45)) continue; opts.push({ d, dist: dist[r * C + c] }); }
+  for (const [d, dr, dc] of [['F', 1, 0], ['B', -1, 0], ['L', 0, -1], ['R', 0, 1]]) { const r = sylva.row + dr, c = sylva.col + dc; if (blocked(r, c) || danger(r, c + 0.5, 0.45) || (G.wave && covered(r, Math.max(waveLevel(G.t + 0.3), waveLevel(G.t + 0.9))))) continue; opts.push({ d, dist: dist[r * C + c] }); }
   opts.sort((a, b) => a.dist - b.dist); const stay = !danger(sylva.row, sylva.col + 0.5, 0.45);
   if (opts.length && (opts[0].dist < cur || !stay)) move(opts[0].d);
+}
+
+/* ---------- beach hazards ---------- */
+function waveLevel(t) { const w = G.wave; if (!w) return 0; const T = w.calm + w.rise + w.hold + w.fall; let p = (t + w.ph) % T;
+  if (p < w.calm) return p > w.calm - 1.4 ? (p - (w.calm - 1.4)) / 1.4 * 0.3 : 0; p -= w.calm;   // the foam creeps in first, as a warning
+  if (p < w.rise) return 0.3 + (w.max - 0.3) * Math.sin(p / w.rise * Math.PI / 2); p -= w.rise; if (p < w.hold) return w.max; p -= w.hold; return w.max * (1 - p / w.fall); }
+const covered = (r, L) => L > 0 && r > G.rows.length - 1 - L + 0.35;
+function hazards(dt) {
+  const R = G.rows[sylva.row];
+  if (R.hot && !sylva.hop && R.hot.has(sylva.col)) { G.burn += dt; if (!REDUCED && Math.random() < dt * 14) burst(sx(sylva.col) + (Math.random() - 0.5) * view.u * 0.4, sy(sylva.row) + view.u * 0.3, 1, { speed: 40, life: [0.4, 0.7], size: [4, 7], colors: ['rgba(255,255,255,.5)'], g: -90, a0: -Math.PI / 2 - 0.4, spread: 0.8 });
+    if (G.burn > 1.1) { G.burn = 0; sfx.burn(); sylva.squash = 1; pop(sx(sylva.col), sy(sylva.row) - view.u, 'Queimou o pé!', '#ff8d5a', 26, 'não pare na areia quente'); burst(sx(sylva.col), sy(sylva.row) + view.u * 0.2, 14, { speed: 160, life: [0.3, 0.6], size: [4, 8], colors: ['#ff8d5a', '#ffd23a', '#fff'], g: -100, a0: -Math.PI, spread: Math.PI }); loseLife(false); } }
+  else G.burn = 0;
+  if (G.wave) { const w = G.wave, L = waveLevel(G.t), was = w.L; w.L = L; if (was === 0 && L > 0) sfx.surf(); if (L === 0) w.hit = false;
+    if (!sylva.hop && covered(sylva.row, L)) { const r = sylva.row - 1; let c = sylva.col; for (let d = 0; blocked(r, c) && d < G.cols * 2; d++) c = clamp(sylva.col + (d % 2 ? 1 : -1) * Math.ceil(d / 2), 0, G.cols - 1);
+      if (!w.hit) { w.hit = true; sfx.splash(); pop(sx(sylva.col), sy(sylva.row) - view.u, 'Tchibum!', '#9fe3ff', 30, 'a onda levou você'); } burst(sx(sylva.col), sy(sylva.row), 12, { speed: 180, life: [0.3, 0.6], size: [4, 8], colors: ['#ffffff', '#9fe3ff'], g: 400, a0: -Math.PI, spread: Math.PI });
+      sylva.face = 'front'; sylva.q = null; sylva.hop = { c0: sylva.col, r0: sylva.row, c1: c, r1: r, t: 0 }; sylva.col = c; sylva.row = r; } }
 }
 
 /* ---------- update ---------- */
 function update(dt) {
   G.t += dt; if (G.bannerT > 0) G.bannerT -= dt; if (G.bubbleT > 0) G.bubbleT -= dt; if (G.shake > 0) G.shake -= dt; if (G.inv > 0) G.inv -= dt; if (sylva.squash > 0) sylva.squash = Math.max(0, sylva.squash - dt * 6);
-  for (const R of G.rows) if (R.speed) { let f = 1; if (R.gait) { const g = R.gait, p = (G.t + g.ph) % (g.go + g.stop); f = R.f = p < g.go ? clamp(Math.min(p, g.go - p) / 0.3, 0, 1) : 0; }
+  for (const R of G.rows) if (R.speed) { let f = 1; if (R.gait) { const g = R.gait, p = (G.t + g.ph) % (g.go + g.stop); f = R.f = p < g.go ? clamp(Math.min(p, g.go - p) / (g.ramp || 0.3), 0, 1) : 0; }
     if (f) for (const m of R.movers) m.x = wrap(m.x + R.dir * R.speed * f * dt); }
   castStep();
   for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { parts.splice(i, 1); continue; } p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; }
@@ -382,6 +409,7 @@ function update(dt) {
   const h = sylva.hop;
   if (h) { h.t += dt / HOP; const e = h.t >= 1 ? 1 : h.t * (2 - h.t); sylva.fx = lerp(h.c0, h.c1, e); sylva.fy = lerp(h.r0, h.r1, e);
     if (h.t >= 1) { sylva.hop = null; sylva.fx = sylva.col; sylva.fy = sylva.row; land(); if (sylva.q && !G.win && !G.dying) { const d = sylva.q; sylva.q = null; move(d); } } }
+  if (!G.win && !G.dying) hazards(dt);
   if (G.win > 0) { G.win += dt; if (G.win > 2.6) showWin(); }
   else if (G.dying > 0) { G.dying -= dt; if (G.dying <= 0) { G.dying = 0; if (G.lives <= 0) gameOver(); else if (G.dieHit) respawn(); } }
   else {
@@ -404,6 +432,8 @@ function paintGround(c, r0, r1) {
     else if (t === 'S' || t === 'G') fillPat(c, PAT.sand, 6 * U / 600, 0, yt, pw, u, '#f0c56a');
     else { fillPat(c, PAT.road, 5 * U / 600, 0, yt, pw, u, '#b9b3a6'); c.fillStyle = 'rgba(218,211,198,.84)'; c.fillRect(0, yt, pw, u); }
     if (t === 'M') { c.fillStyle = '#63b254'; rrect(c, -20, yt + u * 0.16, pw + 40, u * 0.68, u * 0.12); c.fill(); c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(0, yt + u * 0.16, pw, u * 0.07); c.fillStyle = 'rgba(0,0,0,.1)'; c.fillRect(0, yt + u * 0.76, pw, u * 0.08); }
+    if (r >= 0 && r < n && G.rows[r].hot) for (const hc of G.rows[r].hot) { const x = view.X0 + hc * U, gr = c.createRadialGradient(x + U / 2, yt + u / 2, U * 0.08, x + U / 2, yt + u / 2, U * 0.62);
+      gr.addColorStop(0, 'rgba(255,92,40,.62)'); gr.addColorStop(0.7, 'rgba(255,120,50,.34)'); gr.addColorStop(1, 'rgba(255,140,60,0)'); c.fillStyle = gr; c.fillRect(x - U * 0.1, yt, U * 1.2, u); }
     if (t === 'B') { c.fillStyle = 'rgba(96,112,134,.42)'; c.fillRect(0, yt, pw, u); if (T(r - 1) !== 'B' && T(r + 1) !== 'B') dashes(c, yt + u / 2, 'rgba(242,194,48,.9)', Math.max(2, U * 0.04)); }
   }
   // paint on the street and kerbs
@@ -440,6 +470,22 @@ function drawGround(c) {
   if (BK.sea && seaB > -u) { const d = view.dpr, bob = REDUCED ? 0 : Math.sin(G.t * 1.3) * u * 0.07, w = BK.sea.width / d, h = BK.sea.height / d, y = snap(seaT - h * 0.06 + u * 0.3 + bob);
     for (let x = snap(view.X0) - Math.ceil(view.X0 / w) * w; x < pw; x += w) c.drawImage(BK.sea, x, y, w, h); }
 }
+
+/* ---------- drawing: beach hazards ---------- */
+function heat(c, R, yb) { const u = view.u; c.save(); c.strokeStyle = 'rgba(255,250,235,.38)'; c.lineWidth = Math.max(1.2, u * 0.025); c.lineCap = 'round';
+  for (const hc of R.hot) for (let k = 0; k < 2; k++) { const x0 = sx(hc) + (k - 0.5) * u * 0.32, p = (G.t * 0.7 + hc * 0.37 + k * 0.5) % 1, y0 = yb - u * (0.25 + p * 0.55); c.globalAlpha = Math.sin(p * Math.PI);
+    c.beginPath(); for (let j = 0; j <= 6; j++) { const y = y0 - j * u * 0.04; c.lineTo(x0 + Math.sin(j * 1.3 + G.t * 6 + hc) * u * 0.04, y); } c.stroke(); } c.restore(); }
+function lightState() { const g = G.light, p = (G.t + g.ph) % (g.go + g.stop); return p < g.go - g.warn ? 0 : p < g.go ? 1 : 2; }
+function trafficLight(c, yb) { const u = view.u, x = view.X0 + u * 0.16, base = yb - u * 0.5, h = u * 1.05, w = u * 0.22, st = lightState();
+  shadow(c, x, base, u * 0.3, 0.25); c.fillStyle = '#2b2b2b'; c.fillRect(x - u * 0.025, base - h * 0.55, u * 0.05, h * 0.55);
+  c.fillStyle = '#1b1b1b'; rrect(c, x - w / 2, base - h, w, h * 0.5, u * 0.05); c.fill();
+  ['#e2412f', '#ffc21a', '#3fd16a'].forEach((col, i) => { const on = (2 - i) === st, cy = base - h + h * 0.09 + i * h * 0.155; c.fillStyle = on ? col : 'rgba(255,255,255,.12)'; c.beginPath(); c.arc(x, cy, w * 0.3, 0, 7); c.fill();
+    if (on) { c.fillStyle = col; c.globalAlpha = 0.25; c.beginPath(); c.arc(x, cy, w * 0.62, 0, 7); c.fill(); c.globalAlpha = 1; } }); }
+function drawWave(c, L) { const u = view.u, n = G.rows.length, top = view.oy - n * u - u * 1.6, edge = view.oy - (n - L) * u, pw = view.pw;   // starts under the foam of the sea and fades in, so there is no seam
+  const g = c.createLinearGradient(0, top, 0, edge), k = clamp(u * 1.3 / Math.max(1, edge - top), 0, 0.9); g.addColorStop(0, 'rgba(40,160,222,0)'); g.addColorStop(k, 'rgba(40,160,222,.8)'); g.addColorStop(1, 'rgba(120,210,240,.58)'); c.fillStyle = g;
+  c.beginPath(); c.moveTo(0, top); c.lineTo(pw, top); for (let x = pw; x >= -10; x -= 10) c.lineTo(x, edge + Math.sin(x / u * 2.1 + G.t * 3) * u * 0.08); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = Math.max(3, u * 0.12); c.lineJoin = 'round'; c.beginPath(); for (let x = -10; x <= pw + 10; x += 10) c.lineTo(x, edge + Math.sin(x / u * 2.1 + G.t * 3) * u * 0.08); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = Math.max(1.5, u * 0.05); c.beginPath(); for (let x = -10; x <= pw + 10; x += 10) c.lineTo(x, edge - u * 0.22 + Math.sin(x / u * 1.7 - G.t * 2) * u * 0.06); c.stroke(); }
 
 /* ---------- drawing: things on the street ---------- */
 function shadow(c, x, y, w, a) { c.fillStyle = 'rgba(0,0,0,' + (a || 0.26) + ')'; c.beginPath(); c.ellipse(x, y, w / 2, w * 0.16, 0, 0, 7); c.fill(); }
@@ -504,10 +550,13 @@ function drawWorld(c) {
   if (!G.win) { c.save(); c.strokeStyle = all ? 'rgba(255,224,122,' + (0.6 + pulse * 0.4) + ')' : 'rgba(255,255,255,.55)'; c.lineWidth = Math.max(2, u * (all ? 0.07 : 0.045)); c.setLineDash([u * 0.3, u * 0.22]); rrect(c, view.X0 + u * 0.12, gy - u * 0.9, G.cols * u - u * 0.24, u * 0.8, u * 0.2); c.stroke(); c.setLineDash([]);
     c.font = '900 ' + Math.max(11, u * 0.26) + 'px ' + FU; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = all ? '#7a4a05' : 'rgba(110,70,20,.75)'; c.fillText(all ? 'CHEGUE AQUI!' : 'SEU PONTO NA AREIA', view.X0 + G.cols * u / 2, gy - u * 0.5); c.restore(); }
   if (!atlasOk) return;
+  if (G.wave && G.wave.L > 0) drawWave(c, G.wave.L);
   const drawRow = sylva.hop ? Math.min(sylva.hop.r0, sylva.hop.r1) : sylva.row;
   for (let r = Math.min(r1, n - 1); r >= Math.max(r0, 0); r--) { const R = G.rows[r], yb = view.oy - r * u;
     for (const it of items) if (!it.have && it.row === r) drawItem(c, it, yb);
     if (R.palm) edgePalms(c, yb, r);
+    if (R.hot && !REDUCED) heat(c, R, yb);
+    if (R.type === 'M' && G.light) trafficLight(c, yb);
     for (const b of R.blocks) { const d = BSIZE[b.k], w = d.w * u, h = w / ratio(b.k), x = sx(b.c) + (b.w - 1) * u / 2, base = yb - d.y * u; if (d.sh) shadow(c, x, base - u * (d.sy || 0.03), w * (d.sw || 0.8), d.sa || 0.2); spr(c, b.k, x - w / 2, base - h, w, h); }
     if (G.win > 0 && r === n - 1) drawSpot(c, yb - u * 0.1);
     for (const m of R.movers) { const x = view.X0 + m.x * u; if (x > -u * 2.5 && x < view.pw + u * 2.5) drawMover(c, R, m, yb); }

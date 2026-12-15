@@ -461,7 +461,7 @@ function paintGround(c, r0, r1) {
   }
   // the sea, past the last row of sand
   const seaB = view.oy - n * u, seaT = seaB - SEA * u;
-  if (seaB > -u) { fillPat(c, PAT.sand, 6 * u / 600, 0, seaB - u * 1.5, pw, u * 1.5, '#f0c56a');   // sand right up under the sea picture, which is see-through below the foam
+  if (seaB > -u) { const yE = Math.round((view.oy - (n - 1) * u) * BK.s) / BK.s; fillPat(c, PAT.sand, 6 * u / 600, 0, seaB - u * 1.5, pw, yE - seaB + u * 1.5, '#f0c56a');   // ends on the same whole pixel as the last row of sand   // sand right up under the sea picture, which is see-through below the foam
     if (seaT > -u) fillPat(c, PAT.deep, SEA * u / 296, 0, 0, pw, Math.max(0, seaT) + u * 1.2, '#1c8fd8');
     if (!PAT.sea) { c.fillStyle = '#1c8fd8'; c.fillRect(0, seaT, pw, SEA * u - u * 0.4); } }
 }
@@ -472,7 +472,10 @@ function bakeGround() {
   BK.s = s; BK.oy = Math.round(top * u * s) / s; BK.h = t.height / s; BK.rows = G.rows;
   const keep = view.oy; view.oy = BK.oy; g.setTransform(s, 0, 0, s, 0, 0); g.fillStyle = '#3b3d40'; g.fillRect(0, 0, pw, BK.h); paintGround(g, r0, Math.ceil(top)); view.oy = keep;
   // the sea that rolls over the edge of the sand, already at the size on screen
-  if (PAT.sea) { const h = SEA * u * 1.06, w = h * 1200 / 296, sw = Math.max(2, Math.round(w * view.dpr)), sh = Math.max(2, Math.round(h * view.dpr)), m = BK.sea || (BK.sea = document.createElement('canvas')); m.width = sw; m.height = sh; const k = m.getContext('2d'); k.imageSmoothingQuality = 'high'; k.drawImage(PAT.sea, 0, 0, sw, sh); } else BK.sea = null;
+  if (PAT.sea) { const h = SEA * u * 1.06, w = h * 1200 / 296, sw = Math.max(2, Math.round(w * view.dpr)), sh = Math.max(2, Math.round(h * view.dpr)), m = BK.sea || (BK.sea = document.createElement('canvas')); m.width = sw; m.height = sh; const k = m.getContext('2d'); k.imageSmoothingQuality = 'high'; k.drawImage(PAT.sea, 0, 0, sw, sh);
+    // two whole pictures (open water / foam), 3 device pixels shared: drawing a part of one picture lets some GPUs bleed a line at the cut
+    const cut = Math.round(sh * 0.55), part = (y0, hh) => { const p = document.createElement('canvas'); p.width = sw; p.height = hh; p.getContext('2d').drawImage(m, 0, y0, sw, hh, 0, 0, sw, hh); return p; };
+    BK.seaTop = part(0, cut); BK.seaFoam = part(cut - 3, sh - cut + 3); } else BK.sea = null;
 }
 function drawGround(c) {
   const u = view.u, pw = view.pw, n = G.rows.length, key = [pw, view.ph, u, view.dpr, !!PAT.road, !!PAT.sea, PAT.calc ? 1 : 0].join('|');
@@ -494,9 +497,10 @@ function trafficLight(c, yb) { const u = view.u, x = view.X0 + u * 0.16, base = 
 // The sea picture ends at the foam (the sand under it is cut away), so the game's own sand runs to the water. Its upper part (open water) stretches and the foam
 // slides down: the water laps the sand all the time, and on the beach with the swell (L rows) the same edge rolls over the sand.
 function drawSea(c, L) { const u = view.u, pw = view.pw, n = G.rows.length, seaB = view.oy - n * u, seaT = seaB - SEA * u; if (!BK.sea || seaB <= -u) return;
-  const d = view.dpr, sw = BK.sea.width, sh = BK.sea.height, cut = Math.round(sh * 0.55), w = sw / d, h = sh / d, top = cut / d, lap = REDUCED ? 0.09 * u : (0.5 + 0.5 * Math.sin(G.t * 1.3)) * u * 0.18;
+  const d = view.dpr, A = BK.seaTop, B = BK.seaFoam, w = A.width / d, h = BK.sea.height / d, top = A.height / d, lap = REDUCED ? 0.09 * u : (0.5 + 0.5 * Math.sin(G.t * 1.3)) * u * 0.18;
   const off = lap + (L > 0 ? (L + Math.min(L, 1) * 0.4) * u : 0), y = snap(seaT - h * 0.06 + u * 0.21);
-  for (let x = snap(view.X0) - Math.ceil(view.X0 / w) * w; x < pw; x += w) { c.drawImage(BK.sea, 0, 0, sw, cut, x, y, w, top + off); c.drawImage(BK.sea, 0, cut, sw, sh - cut, x, y + top + off, w, h - top); } }
+  for (let x = snap(view.X0) - Math.ceil(view.X0 / w) * w; x < pw; x += w) { const y2 = snap(y + top + off) - 3 / d;   // the foam picture starts 3 device pixels up, over the end of the stretched water
+    c.drawImage(A, x, y, w, y2 - y + 4 / d); c.drawImage(B, x, y2, w, B.height / d); } }
 
 function drawAlt(c, R, yb) { const u = view.u, b = altBall(R, G.t), s = ALT_H * u / ALT.H, base = yb - u * 0.2, fi = REDUCED ? 0 : b.i;
   for (const [side, col] of [['L', R.alt.a], ['R', R.alt.a + 4]]) { const k = 'a_alt' + side + '_' + fi, r = ATLAS[k], f = ALT[side][fi], x = sx(col);
